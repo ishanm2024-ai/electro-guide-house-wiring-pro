@@ -1,0 +1,6 @@
+{
+  "name": "Electro Guide",
+  "description": "House Wiring Pro - Professional Electrical Design, 2D/3D Planner, Verified Calculators, Material Estimation & PDF Reporting",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

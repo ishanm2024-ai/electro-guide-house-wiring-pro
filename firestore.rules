@@ -1,0 +1,141 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Verified server-side admin check: never trusts a client-side role toggle.
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'housewiringpro@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidProject(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 120)) &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 200)) &&
+             data.status in ['DRAFT', 'QUOTED', 'ACTIVE', 'COMPLETED'] &&
+             data.phaseType in ['SINGLE_PHASE', 'THREE_PHASE'] &&
+             (!('supplyVoltage' in data) || (data.supplyVoltage is number && data.supplyVoltage >= 0 && data.supplyVoltage <= 1000)) &&
+             (!('wallHeightFt' in data) || (data.wallHeightFt is number && data.wallHeightFt >= 5 && data.wallHeightFt <= 30)) &&
+             (!('floorCount' in data) || (data.floorCount is int && data.floorCount >= 1 && data.floorCount <= 10)) &&
+             (!('verticalDropAllowanceFt' in data) || (data.verticalDropAllowanceFt is number && data.verticalDropAllowanceFt >= 0 && data.verticalDropAllowanceFt <= 40)) &&
+             (!('switchDropAllowanceFt' in data) || (data.switchDropAllowanceFt is number && data.switchDropAllowanceFt >= 0 && data.switchDropAllowanceFt <= 30)) &&
+             (!('wastagePercent' in data) || (data.wastagePercent is number && data.wastagePercent >= 0 && data.wastagePercent <= 60)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+             (!('planPayload' in data) || (data.planPayload is string && data.planPayload.size() <= 50000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCatalogMaterial(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             (!('nameSi' in data) || (data.nameSi is string && data.nameSi.size() <= 120)) &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+             data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 100000000 &&
+             (!('specNotes' in data) || (data.specNotes is string && data.specNotes.size() <= 300)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 600 &&
+             data.severity in ['INFO', 'WARNING', 'UPDATE'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // Per-user isolated projects
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(projectId);
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'name', 'status', 'phaseType', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'clientName', 'location', 'status', 'phaseType',
+                         'supplyVoltage', 'wallHeightFt', 'floorCount', 'verticalDropAllowanceFt',
+                         'switchDropAllowanceFt', 'wastagePercent', 'notes', 'planPayload',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProject(incoming());
+      allow update: if isValidProject(incoming()) &&
+                       isOwner(userId) &&
+                       isValidId(projectId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'clientName', 'location', 'status', 'phaseType',
+                         'supplyVoltage', 'wallHeightFt', 'floorCount', 'verticalDropAllowanceFt',
+                         'switchDropAllowanceFt', 'wastagePercent', 'notes', 'planPayload',
+                         'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(projectId);
+    }
+
+    // Admin-managed reference material catalog
+    match /catalog_materials/{materialId} {
+      allow get: if isSignedIn() && isValidId(materialId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() &&
+                       isValidId(materialId) &&
+                       incoming().keys().hasAll(['name', 'category', 'unit', 'unitPrice', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'nameSi', 'category', 'unit', 'unitPrice', 'specNotes', 'updatedAt']) &&
+                       isValidCatalogMaterial(incoming());
+      allow update: if isValidCatalogMaterial(incoming()) &&
+                       isAdmin() &&
+                       isValidId(materialId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameSi', 'category', 'unit', 'unitPrice', 'specNotes', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(materialId);
+    }
+
+    // Admin-managed announcements
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() &&
+                       isValidId(announcementId) &&
+                       incoming().keys().hasAll(['title', 'message', 'severity', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'message', 'severity', 'createdAt']) &&
+                       isValidAnnouncement(incoming());
+      allow update: if isValidAnnouncement(incoming()) &&
+                       isAdmin() &&
+                       isValidId(announcementId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'severity']);
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // Admin allowlist (read-only for self check, never client-writable)
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid);
+      allow list, create, update, delete: if false;
+    }
+  }
+}

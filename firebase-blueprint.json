@@ -1,0 +1,73 @@
+{
+  "entities": {
+    "CloudProject": {
+      "title": "CloudProject",
+      "description": "User-owned house wiring project synced optionally to Cloud Firestore Spark plan.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of project owner." },
+        "name": { "type": "string", "description": "Project title (1-120 chars)." },
+        "clientName": { "type": "string", "description": "Optional client name (<=120 chars)." },
+        "location": { "type": "string", "description": "Site location (<=200 chars)." },
+        "status": { "type": "string", "enum": ["DRAFT", "QUOTED", "ACTIVE", "COMPLETED"] },
+        "phaseType": { "type": "string", "enum": ["SINGLE_PHASE", "THREE_PHASE"] },
+        "supplyVoltage": { "type": "number", "description": "Nominal supply voltage." },
+        "wallHeightFt": { "type": "number", "description": "Default wall height in feet." },
+        "floorCount": { "type": "integer", "description": "Number of floors." },
+        "verticalDropAllowanceFt": { "type": "number" },
+        "switchDropAllowanceFt": { "type": "number" },
+        "wastagePercent": { "type": "number" },
+        "notes": { "type": "string" },
+        "planPayload": { "type": "string", "description": "Compact serialized room/point/circuit backup." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "status", "phaseType", "createdAt", "updatedAt"]
+    },
+    "CloudMaterial": {
+      "title": "CloudMaterial",
+      "description": "Admin-managed electrical material catalog entry.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "nameSi": { "type": "string" },
+        "category": { "type": "string" },
+        "unit": { "type": "string" },
+        "unitPrice": { "type": "number" },
+        "specNotes": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["name", "category", "unit", "unitPrice", "updatedAt"]
+    },
+    "CloudAnnouncement": {
+      "title": "CloudAnnouncement",
+      "description": "Admin-published application announcement.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARNING", "UPDATE"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["title", "message", "severity", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/CloudProject" },
+      "description": "Per-user isolated house wiring projects."
+    },
+    "/catalog_materials/{materialId}": {
+      "schema": { "$ref": "#/entities/CloudMaterial" },
+      "description": "Reference material catalog readable by signed-in users, writable only by verified admins."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/CloudAnnouncement" },
+      "description": "App announcements readable by signed-in users, writable only by verified admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": "string",
+      "description": "Server-managed admin allowlist documents."
+    }
+  }
+}
